@@ -35,6 +35,34 @@ const R = [0.6274039, 0.329283, 0.0433131];
 const G = [0.0690973, 0.9195404, 0.0113623];
 const B = [0.0163914, 0.0880133, 0.8955953];
 
+// pqEncode costs two powers, too slow for every channel of every pixel. So the
+// 8-bit level is looked up by the top 16 bits of the brightness as a float32.
+// Such a step is under 1% wide, narrower than a level, so it holds at most one
+// level boundary, and one comparison with that boundary gives the exact level.
+const float = new Float32Array(1);
+const floatBits = new Uint32Array(float.buffer);
+const PEAK_NITS = 10000;
+
+// The brightness at which each level starts; nothing is above level 255.
+const LEVEL_STARTS = new Float64Array(257);
+for (let level = 1; level < 256; level++) LEVEL_STARTS[level] = pqDecode((level - 0.5) / 255);
+LEVEL_STARTS[256] = Infinity;
+
+float[0] = PEAK_NITS;
+const LEVELS = new Uint8Array((floatBits[0] >>> 16) + 1);
+for (let i = 0; i < LEVELS.length; i++) {
+  floatBits[0] = i << 16;
+  LEVELS[i] = Math.round(pqEncode(float[0]) * 255);
+}
+
+/** The same as Math.round(pqEncode(nits) * 255), for nits from 0 up, capped at 255. */
+export function pqLevel(nits: number): number {
+  if (nits >= PEAK_NITS) return 255;
+  float[0] = nits;
+  const level = LEVELS[floatBits[0] >>> 16];
+  return nits >= LEVEL_STARTS[level + 1] ? level + 1 : level;
+}
+
 /**
  * The picture as 8-bit Rec.2020 PQ, three bytes per pixel.
  * Every pixel keeps the brightness it has in sRGB, with SDR white at
@@ -57,9 +85,9 @@ export function encodePq(
     const g = SRGB_TO_LINEAR[rgba[i * 4 + 1]];
     const b = SRGB_TO_LINEAR[rgba[i * 4 + 2]];
     const gain = gains[mask[i]];
-    out[i * 3] = Math.round(pqEncode(gain * (R[0] * r + R[1] * g + R[2] * b)) * 255);
-    out[i * 3 + 1] = Math.round(pqEncode(gain * (G[0] * r + G[1] * g + G[2] * b)) * 255);
-    out[i * 3 + 2] = Math.round(pqEncode(gain * (B[0] * r + B[1] * g + B[2] * b)) * 255);
+    out[i * 3] = pqLevel(gain * (R[0] * r + R[1] * g + R[2] * b));
+    out[i * 3 + 1] = pqLevel(gain * (G[0] * r + G[1] * g + G[2] * b));
+    out[i * 3 + 2] = pqLevel(gain * (B[0] * r + B[1] * g + B[2] * b));
   }
   return out;
 }
