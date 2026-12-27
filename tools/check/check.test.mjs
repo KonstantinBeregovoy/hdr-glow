@@ -26,6 +26,7 @@ import {
   encodePq,
   pqDecode,
   pqEncode,
+  pqLevel,
   rec2020Colorants,
 } from "../../src/tool/pq.ts";
 
@@ -114,6 +115,22 @@ test("pq: matches the ST 2084 and BT.2408 reference points", () => {
   assert.ok(Math.abs(pqEncode(1000) - 0.7518) < 5e-4, "1000 nits is about 75%");
   for (const nits of [0.1, 5, 100, 203, 1522, 9000]) {
     assert.ok(Math.abs(pqDecode(pqEncode(nits)) / nits - 1) < 1e-9, `round trip ${nits}`);
+  }
+});
+
+test("pq: the level table gives the same 8-bit levels as the formula", () => {
+  const exact = (nits) => Math.round(pqEncode(nits) * 255);
+  assert.equal(pqLevel(0), 0);
+  assert.equal(pqLevel(10000), 255);
+  assert.equal(pqLevel(20000), 255, "capped above the PQ peak");
+  for (let nits = 1e-7; nits < 10000; nits *= 1.0001) {
+    assert.equal(pqLevel(nits), exact(nits), `${nits} nits`);
+  }
+  // Right below and right above the start of every level.
+  for (let level = 1; level < 256; level++) {
+    const start = pqDecode((level - 0.5) / 255);
+    assert.equal(pqLevel(start * (1 - 1e-9)), level - 1, `below level ${level}`);
+    assert.equal(pqLevel(start * (1 + 1e-9)), level, `above level ${level}`);
   }
 });
 
